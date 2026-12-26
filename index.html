@@ -1,0 +1,126 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>2WD Robot Controller</title>
+
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <div class="container">
+
+        <header>
+            <h1>🤖 DELIVERY ROBOT</h1>
+            <p>ESP8266 Wireless Control System</p>
+        </header>
+
+        <section class="status-card">
+
+            <h2>Robot Status</h2>
+
+            <p>
+                WiFi:
+                <span id="wifiStatus" class="offline">
+                    Checking...
+                </span>
+            </p>
+
+            <p>
+                Current Command:
+                <span id="robotCommand">STOP</span>
+            </p>
+
+            <p>
+                Emergency:
+                <span id="emergencyStatus">OFF</span>
+            </p>
+
+            <p>
+                ESP8266 IP:
+                <span>10.103.224.215</span>
+            </p>
+
+        </section>
+
+        <section class="control-card">
+
+            <h2>Movement Controls</h2>
+
+            <div class="controller">
+
+                <button class="move-btn"
+                        data-cmd="F"
+                        id="forward">
+                    ▲
+                    <small>FORWARD</small>
+                </button>
+
+                <div class="middle-controls">
+
+                    <button class="move-btn"
+                            data-cmd="L">
+                        ◀
+                        <small>LEFT</small>
+                    </button>
+
+                    <button class="stop-btn" id="stop">
+                        ■
+                        <small>STOP</small>
+                    </button>
+
+                    <button class="move-btn"
+                            data-cmd="R">
+                        ▶
+                        <small>RIGHT</small>
+                    </button>
+
+                </div>
+
+                <button class="move-btn"
+                        data-cmd="B">
+                    ▼
+                    <small>BACKWARD</small>
+                </button>
+
+            </div>
+
+            <p class="instruction">
+                Press and hold a direction button to move.
+                Release it to stop.
+            </p>
+
+        </section>
+
+        <section class="emergency-card">
+
+            <h2>Emergency Control</h2>
+
+            <button id="emergency" class="emergency-btn">
+                🚨 EMERGENCY STOP
+            </button>
+
+            <button id="reset" class="reset-btn">
+                RESET EMERGENCY
+            </button>
+
+            <p id="message">System Ready</p>
+
+        </section>
+
+        <footer>
+            2WD FACE GESTURE DELIVERY ROBOT
+            <br>
+            Powered by ESP8266
+        </footer>
+
+    </div>
+
+    <script src="script.js"></script>
+
+</body>
+</html>

@@ -1,0 +1,176 @@
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background: #101827;
+    color: white;
+    min-height: 100vh;
+}
+
+.container {
+    max-width: 650px;
+    margin: auto;
+    padding: 20px;
+}
+
+header {
+    text-align: center;
+    padding: 25px 10px;
+}
+
+header h1 {
+    color: #00e5ff;
+    font-size: 27px;
+}
+
+header p {
+    color: #aab8cc;
+    margin-top: 10px;
+}
+
+.status-card,
+.control-card,
+.emergency-card {
+    background: #1d293b;
+    padding: 22px;
+    margin: 18px 0;
+    border-radius: 15px;
+    box-shadow: 0 5px 15px #0005;
+}
+
+h2 {
+    text-align: center;
+    margin-bottom: 20px;
+    color: #00e5ff;
+}
+
+.status-card p {
+    margin: 12px 0;
+    font-size: 15px;
+}
+
+.online {
+    color: #00ff88;
+}
+
+.offline {
+    color: #ff5252;
+}
+
+.controller {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+}
+
+.middle-controls {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+}
+
+button {
+    border: none;
+    cursor: pointer;
+    color: white;
+    font-weight: bold;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.move-btn,
+.stop-btn {
+    width: 95px;
+    height: 85px;
+    border-radius: 15px;
+    font-size: 28px;
+    background: #087cf0;
+    box-shadow: 0 5px 0 #0753a0;
+}
+
+.move-btn small,
+.stop-btn small {
+    display: block;
+    font-size: 10px;
+    margin-top: 5px;
+}
+
+.move-btn:active {
+    background: #00aaff;
+    transform: translateY(3px);
+    box-shadow: none;
+}
+
+.stop-btn {
+    background: #f39c12;
+    box-shadow: 0 5px 0 #a76600;
+}
+
+.stop-btn:active {
+    background: #ffc107;
+}
+
+.instruction {
+    text-align: center;
+    color: #aab8cc;
+    font-size: 13px;
+    margin-top: 25px;
+}
+
+.emergency-btn,
+.reset-btn {
+    display: block;
+    width: 100%;
+    padding: 17px;
+    border-radius: 10px;
+    margin-top: 15px;
+    font-size: 15px;
+}
+
+.emergency-btn {
+    background: #e60026;
+    box-shadow: 0 4px 0 #900018;
+}
+
+.reset-btn {
+    background: #168b54;
+    box-shadow: 0 4px 0 #075c35;
+}
+
+#message {
+    text-align: center;
+    margin-top: 18px;
+    color: #00e5ff;
+}
+
+footer {
+    text-align: center;
+    color: #8090a5;
+    font-size: 12px;
+    line-height: 1.8;
+    padding: 20px;
+}
+
+button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+@media(max-width: 400px) {
+    .move-btn,
+    .stop-btn {
+        width: 78px;
+        height: 75px;
+    }
+
+    header h1 {
+        font-size: 22px;
+    }
+}

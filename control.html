@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Control panel · Head Movement Controlled Electric Vehicle</title>
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+<a class="brand" href="index.html">Head Movement Controlled Electric Vehicle</a>
+<nav aria-label="Main"><a href="index.html#problem">Problem</a><a href="index.html#solution">Solution</a><a href="index.html#how">How it works</a><a href="index.html#demo">Demo</a><a href="index.html#safety">Safety</a><a href="index.html#team">Team</a><a href="index.html#contact">Contact</a><a class="cta" href="control.html">Control panel</a></nav>
+</header>
+<main id="main">
+
+<h1 class="ptitle">Control panel</h1>
+<p id="lockHelp" class="lock" role="status">Look straight and raise your eyebrows for 2 seconds to unlock.</p>
+<div class="panel">
+<section class="box"><h2>Camera</h2>
+<div class="video"><video id="webcam" autoplay muted playsinline></video><div id="cameraStatus">Camera not started</div></div>
+<button id="startCamera">Start camera</button>
+<label>Mouth open <meter id="mouthMeter" min="0" max="1" value="0"></meter></label>
+<label>Eyebrows up <meter id="browMeter" min="0" max="1" value="0"></meter></label>
+<label>Eyes closed <meter id="eyesMeter" min="0" max="1" value="0"></meter></label>
+</section>
+<section class="box"><h2>Vehicle</h2>
+<p class="big" id="movementStatus">LOCKED</p>
+<p>Direction: <strong id="faceDirection">CENTER</strong> · <span id="faceStatus">Waiting</span></p>
+<button id="emergency" class="stop">STOP (E or Space)</button>
+<div class="row"><button id="forward">Hold: Forward (F)</button><button id="backward">Hold: Backward (B)</button></div>
+<button id="calibrate" class="ghost">Calibrate</button> <button id="unlock" class="ghost">Unlock (helper)</button>
+<h2>Connection</h2>
+<label for="espIP">NodeMCU IP address</label><input id="espIP" inputmode="decimal" placeholder="example: 192.168.1.50">
+<label for="carKey">Vehicle key</label><input id="carKey" type="password">
+<button id="connectBtn">Connect</button>
+<p><strong id="connectionStatus">Disconnected</strong> <span id="ipStatus">Enter the IP and connect</span></p>
+</section>
+</div>
+<section><h2>Face controls</h2><table><thead><tr><th>You do this</th><th>The vehicle does this</th></tr></thead><tbody><tr><td>Turn head left or right</td><td>Steer while moving</td></tr><tr><td>Open mouth and hold</td><td>Move forward</td></tr><tr><td>Raise eyebrows and hold</td><td>Move backward</td></tr><tr><td>Relax your face</td><td>Stop</td></tr><tr><td>Close eyes for 1 second</td><td>Lock the vehicle</td></tr><tr><td>Raise eyebrows for 2 seconds</td><td>Unlock the vehicle</td></tr></tbody></table></section>
+
+</main>
+<footer>Head Movement Controlled Electric Vehicle · Suresh Sherikar, Sharnbasva University · 2WD prototype · NodeMCU ESP8266 + L293N</footer>
+<script>
+if (location.protocol === "file:") {
+    document.getElementById("cameraStatus").textContent = "Do not double-click this file. Run start.bat, then use http://localhost:8000/control.html";
+}
+</script>
+<script type="module" src="js/control.js"></script>
+</body>
+</html>

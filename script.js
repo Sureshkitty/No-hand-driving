@@ -1,279 +1,554 @@
 
-// ESP8266 IP ADDRESS
-const ESP_IP = "10.103.224.215";
+import {
+    FaceLandmarker,
+    FilesetResolver
+} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
 
-const BASE_URL = `http://${ESP_IP}`;
+// ===============================
+// CONFIGURATION
+// ===============================
 
-// Movement state
-let activeCommand = null;
-let movementTimer = null;
-let emergencyLocked = false;
+const ESP_DEFAULT_IP = "10.246.50.215";
 
-// Send command to ESP8266
-async function sendCommand(command) {
+const THRESHOLD = 0.12;
+
+// Change to -1 if left/right are reversed
+const FACE_SIGN = 1;
+
+const COMMAND_INTERVAL = 200;
+
+// ===============================
+// HTML ELEMENTS
+// ===============================
+
+const video = document.getElementById("webcam");
+const espIP = document.getElementById("espIP");
+
+const connectBtn = document.getElementById("connectBtn");
+const ipStatus = document.getElementById("ipStatus");
+const connectionStatus = document.getElementById("connectionStatus");
+
+const movementStatus = document.getElementById("movementStatus");
+const faceDirection = document.getElementById("faceDirection");
+const faceStatus = document.getElementById("faceStatus");
+
+const cameraStatus = document.getElementById("cameraStatus");
+const startCamera = document.getElementById("startCamera");
+
+// ===============================
+// GLOBAL VARIABLES
+// ===============================
+
+let ESP_IP = "";
+let connected = false;
+
+let landmarker = null;
+let cameraStream = null;
+let detecting = false;
+
+let movement = "S";
+let steering = "C";
+
+let faceVisible = false;
+let emergency = false;
+
+let lastFaceTime = 0;
+let lastSent = "";
+let lastSendTime = 0;
+
+let busy = false;
+
+// ===============================
+// IP VALIDATION
+// ===============================
+
+function validIP(ip) {
+    const parts = ip.split(".");
+
+    return parts.length === 4 &&
+        parts.every(part =>
+            /^\d{1,3}$/.test(part) &&
+            Number(part) >= 0 &&
+            Number(part) <= 255
+        );
+}
+
+// ===============================
+// CONNECT NODEMCU
+// ===============================
+
+connectBtn.addEventListener("click", async () => {
+
+    const ip = espIP.value.trim();
+
+    if (!validIP(ip)) {
+        ipStatus.textContent = "Invalid IP address";
+        return;
+    }
+
+    connectBtn.disabled = true;
+
+    ESP_IP = ip;
+    connected = false;
+
+    connectionStatus.textContent = "Connecting...";
+    ipStatus.textContent = "Checking NodeMCU...";
 
     try {
 
-        const response = await fetch(
-            `${BASE_URL}/move?cmd=${command}`,
-            {
-                method: "GET",
-                cache: "no-store"
-            }
+        const controller = new AbortController();
+
+        const timer = setTimeout(
+            () => controller.abort(),
+            4000
         );
 
-        const result = await response.text();
+        let response;
 
-        document.getElementById("message").textContent =
-            result;
+        try {
+            response = await fetch(
+                `http://${ESP_IP}/`,
+                {
+                    method: "GET",
+                    mode: "cors",
+                    cache: "no-store",
+                    signal: controller.signal
+                }
+            );
+        } finally {
+            clearTimeout(timer);
+        }
 
-        return response.ok;
+        if (!response.ok) {
+            throw new Error("HTTP " + response.status);
+        }
+
+        const message = await response.text();
+
+        if (!message.includes("Face Controlled Car")) {
+            throw new Error("Unexpected NodeMCU response");
+        }
+
+        connected = true;
+
+        lastSent = "";
+        lastSendTime = 0;
+
+        connectionStatus.textContent = "Connected";
+        ipStatus.textContent = "NodeMCU connected: " + ESP_IP;
+
+        movement = "S";
+        emergency = false;
+
+        sendCommand(true);
 
     } catch (error) {
 
-        document.getElementById("message").textContent =
-            "Connection error! Check WiFi.";
+        console.error("Connection error:", error);
+
+        connected = false;
+        ESP_IP = "";
+
+        connectionStatus.textContent = "Disconnected";
+
+        ipStatus.textContent =
+            "Connection failed: " + error.message;
+
+    } finally {
+
+        connectBtn.disabled = false;
+    }
+
+});
+
+// ===============================
+// INITIALIZE MEDIAPIPE
+// ===============================
+
+async function initializeFaceDetection() {
+
+    cameraStatus.textContent = "Loading face detection...";
+
+    try {
+
+        const vision = await FilesetResolver.forVisionTasks(
+            "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+        );
+
+        landmarker = await FaceLandmarker.createFromOptions(
+            vision,
+            {
+                baseOptions: {
+                    modelAssetPath:
+                        "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+
+                    delegate: "CPU"
+                },
+
+                runningMode: "VIDEO",
+                numFaces: 1
+            }
+        );
+
+        return true;
+
+    } catch (error) {
+
+        console.error("MediaPipe error:", error);
+
+        cameraStatus.textContent =
+            "Face detection initialization failed";
 
         return false;
     }
 }
 
+// ===============================
+// START WEBCAM
+// ===============================
 
-// Start movement
-function startMovement(command) {
+async function startWebcam() {
 
-    if (emergencyLocked) return;
+    if (detecting) return;
 
-    if (activeCommand === command) return;
+    try {
 
-    clearInterval(movementTimer);
-
-    activeCommand = command;
-
-    sendCommand(command);
-
-    document.getElementById("robotCommand").textContent =
-        command;
-
-    // Refresh command before ESP8266 timeout
-    movementTimer = setInterval(() => {
-
-        if (activeCommand === command) {
-            sendCommand(command);
+        if (!navigator.mediaDevices?.getUserMedia) {
+            throw new Error("Camera requires HTTPS or localhost");
         }
 
-    }, 300);
+        startCamera.disabled = true;
+
+        cameraStatus.textContent = "Starting camera...";
+
+        cameraStream = await navigator.mediaDevices.getUserMedia({
+            video: {
+                width: 640,
+                height: 480,
+                facingMode: "user"
+            },
+            audio: false
+        });
+
+        video.srcObject = cameraStream;
+
+        await video.play();
+
+        const ready = await initializeFaceDetection();
+
+        if (!ready) {
+            throw new Error("Face detection not ready");
+        }
+
+        detecting = true;
+
+        cameraStatus.textContent = "Camera running";
+
+        detectFace();
+
+    } catch (error) {
+
+        console.error(error);
+
+        if (cameraStream) {
+            cameraStream.getTracks().forEach(track => track.stop());
+            cameraStream = null;
+        }
+
+        video.srcObject = null;
+
+        startCamera.disabled = false;
+
+        cameraStatus.textContent = error.message;
+    }
 }
 
+startCamera.addEventListener("click", startWebcam);
 
-// Stop movement
-function stopMovement() {
+// ===============================
+// FACE DETECTION
+// ===============================
 
-    clearInterval(movementTimer);
+function detectFace() {
 
-    movementTimer = null;
-    activeCommand = null;
+    if (!detecting || !landmarker) return;
 
-    sendCommand("S");
+    if (video.readyState >= 2) {
 
-    document.getElementById("robotCommand").textContent =
-        "STOP";
+        try {
+
+            const results = landmarker.detectForVideo(
+                video,
+                performance.now()
+            );
+
+            if (
+                results.faceLandmarks &&
+                results.faceLandmarks.length > 0
+            ) {
+
+                const points = results.faceLandmarks[0];
+
+                const nose = points[1];
+                const leftSide = points[234];
+                const rightSide = points[454];
+
+                const center =
+                    (leftSide.x + rightSide.x) / 2;
+
+                const width =
+                    Math.abs(rightSide.x - leftSide.x);
+
+                if (width > 0.001) {
+
+                    const offset =
+                        ((nose.x - center) / width) * FACE_SIGN;
+
+                    faceVisible = true;
+                    lastFaceTime = Date.now();
+
+                    if (offset > THRESHOLD) {
+                        steering = "R";
+                        faceDirection.textContent = "RIGHT";
+                    }
+                    else if (offset < -THRESHOLD) {
+                        steering = "L";
+                        faceDirection.textContent = "LEFT";
+                    }
+                    else {
+                        steering = "C";
+                        faceDirection.textContent = "CENTER";
+                    }
+
+                    faceStatus.textContent = "Face detected";
+                }
+
+            } else {
+
+                faceVisible = false;
+                steering = "C";
+                movement = "S";
+
+                faceDirection.textContent = "CENTER";
+                faceStatus.textContent = "Face not detected";
+            }
+
+        } catch (error) {
+            console.error("Detection error:", error);
+        }
+    }
+
+    requestAnimationFrame(detectFace);
 }
 
+// ===============================
+// SEND COMMAND TO NODEMCU
+// ===============================
 
-// Direction button controls
-document.querySelectorAll(".move-btn").forEach(button => {
+async function sendCommand(force = false) {
 
-    const command = button.dataset.cmd;
+    if (!ESP_IP || !connected || busy) return;
+
+    // Fail-safe
+    const safeMovement =
+        emergency || !faceVisible ? "S" : movement;
+
+    const safeSteering =
+        safeMovement === "S" ? "C" : steering;
+
+    const command = safeMovement + ":" + safeSteering;
+
+    const now = Date.now();
+
+    if (
+        !force &&
+        command === lastSent &&
+        now - lastSendTime < 400
+    ) {
+        return;
+    }
+
+    busy = true;
+
+    try {
+
+        const controller = new AbortController();
+
+        const timer = setTimeout(
+            () => controller.abort(),
+            1000
+        );
+
+        try {
+
+            const response = await fetch(
+                `http://${ESP_IP}/cmd?m=${safeMovement}&d=${safeSteering}`,
+                {
+                    method: "GET",
+                    mode: "cors",
+                    cache: "no-store",
+                    signal: controller.signal
+                }
+            );
+
+            if (!response.ok) {
+                throw new Error("Command HTTP error");
+            }
+
+            const result = await response.text();
+
+            if (result !== "OK") {
+                throw new Error("Invalid command response");
+            }
+
+        } finally {
+            clearTimeout(timer);
+        }
+
+        lastSent = command;
+        lastSendTime = Date.now();
+
+        connectionStatus.textContent = "Connected";
+
+        movementStatus.textContent =
+            safeMovement === "F" ? "FORWARD" :
+            safeMovement === "B" ? "BACKWARD" :
+            "STOPPED";
+
+    } catch (error) {
+
+        console.error("Command error:", error);
+
+        connected = false;
+
+        movement = "S";
+        emergency = true;
+
+        connectionStatus.textContent = "Disconnected";
+        movementStatus.textContent = "STOPPED";
+
+        ipStatus.textContent =
+            "Communication lost. Reconnect.";
+
+    } finally {
+
+        busy = false;
+    }
+}
+
+// ===============================
+// MOVEMENT BUTTONS
+// ===============================
+
+function holdButton(id, command) {
+
+    const button = document.getElementById(id);
 
     button.addEventListener("pointerdown", event => {
 
         event.preventDefault();
 
+        if (!connected || !faceVisible || emergency) return;
+
         button.setPointerCapture(event.pointerId);
 
-        startMovement(command);
+        movement = command;
     });
 
-    button.addEventListener("pointerup", event => {
-
-        event.preventDefault();
-
-        if (activeCommand === command) {
-            stopMovement();
-        }
-    });
-
-    button.addEventListener("pointercancel", () => {
-
-        if (activeCommand === command) {
-            stopMovement();
-        }
-    });
-
-});
-
-
-// Stop button
-document.getElementById("stop").addEventListener(
-    "click", () => {
-
-        emergencyLocked = false;
-
-        stopMovement();
-
+    function release() {
+        movement = "S";
     }
-);
 
+    button.addEventListener("pointerup", release);
+    button.addEventListener("pointercancel", release);
+    button.addEventListener("lostpointercapture", release);
+}
 
-// Emergency stop
-document.getElementById("emergency").addEventListener(
-    "click", async () => {
+holdButton("forward", "F");
+holdButton("backward", "B");
 
-        clearInterval(movementTimer);
+// ===============================
+// EMERGENCY STOP
+// ===============================
 
-        activeCommand = null;
+function emergencyStop() {
 
-        emergencyLocked = true;
+    emergency = true;
+    movement = "S";
+    steering = "C";
 
-        await sendCommand("E");
+    sendCommand(true);
+}
 
-        document.getElementById("robotCommand").textContent =
-            "EMERGENCY";
+document.getElementById("emergency")
+    .addEventListener("click", emergencyStop);
 
-        document.getElementById("emergencyStatus").textContent =
-            "ACTIVE";
+// ===============================
+// KEYBOARD CONTROLS
+// ===============================
 
-        document.getElementById("message").textContent =
-            "EMERGENCY STOP ACTIVATED";
-    }
-);
-
-
-// Reset emergency
-document.getElementById("reset").addEventListener(
-    "click", async () => {
-
-        const success = await sendCommand("RESET");
-
-        if (success) {
-
-            emergencyLocked = false;
-
-            document.getElementById("emergencyStatus").textContent =
-                "OFF";
-
-            document.getElementById("robotCommand").textContent =
-                "STOP";
-
-            document.getElementById("message").textContent =
-                "Emergency Reset Successful";
-        }
-    }
-);
-
-
-// Keyboard controls
 document.addEventListener("keydown", event => {
 
-    if (event.repeat || emergencyLocked) return;
+    const key = event.key.toUpperCase();
 
-    const keys = {
-        "ArrowUp": "F",
-        "w": "F",
-        "W": "F",
-
-        "ArrowDown": "B",
-        "s": "B",
-        "S": "B",
-
-        "ArrowLeft": "L",
-        "a": "L",
-        "A": "L",
-
-        "ArrowRight": "R",
-        "d": "R",
-        "D": "R"
-    };
-
-    const command = keys[event.key];
-
-    if (command) {
+    if (["F", "B", "E"].includes(key)) {
         event.preventDefault();
-        startMovement(command);
     }
+
+    if (event.repeat) return;
+
+    if (key === "E") {
+        emergencyStop();
+        return;
+    }
+
+    if (!connected || !faceVisible || emergency) return;
+
+    if (key === "F") movement = "F";
+    if (key === "B") movement = "B";
 });
 
 document.addEventListener("keyup", event => {
 
-    const movementKeys = [
-        "ArrowUp", "ArrowDown",
-        "ArrowLeft", "ArrowRight",
-        "w", "W", "a", "A",
-        "s", "S", "d", "D"
-    ];
+    const key = event.key.toUpperCase();
 
-    if (movementKeys.includes(event.key)) {
-        stopMovement();
+    if (key === "F" || key === "B") {
+        movement = "S";
     }
 });
 
+// ===============================
+// BROWSER FOCUS LOST
+// ===============================
 
-// Stop if browser loses focus
-window.addEventListener("blur", () => {
-    if (activeCommand) {
-        stopMovement();
+window.addEventListener("blur", emergencyStop);
+
+// ===============================
+// FACE LOST FAIL-SAFE
+// ===============================
+
+setInterval(() => {
+
+    if (
+        faceVisible &&
+        Date.now() - lastFaceTime > 500
+    ) {
+
+        faceVisible = false;
+        movement = "S";
+        steering = "C";
+
+        faceStatus.textContent = "Face not detected";
+        faceDirection.textContent = "CENTER";
     }
-});
 
-document.addEventListener("visibilitychange", () => {
+    sendCommand();
 
-    if (document.hidden && activeCommand) {
-        stopMovement();
-    }
-});
+}, COMMAND_INTERVAL);
 
+// ===============================
+// INITIAL SAFE STATE
+// ===============================
 
-// Read robot status
-async function updateStatus() {
-
-    try {
-
-        const response = await fetch(
-            `${BASE_URL}/status`,
-            { cache: "no-store" }
-        );
-
-        if (!response.ok) return;
-
-        const data = await response.json();
-
-        document.getElementById("wifiStatus").textContent =
-            data.wifi ? "CONNECTED" : "DISCONNECTED";
-
-        document.getElementById("wifiStatus").className =
-            data.wifi ? "online" : "offline";
-
-        if (!activeCommand) {
-            document.getElementById("robotCommand").textContent =
-                data.command;
-        }
-
-        emergencyLocked = data.emergency;
-
-        document.getElementById("emergencyStatus").textContent =
-            data.emergency ? "ACTIVE" : "OFF";
-
-    } catch (error) {
-
-        document.getElementById("wifiStatus").textContent =
-            "DISCONNECTED";
-
-        document.getElementById("wifiStatus").className =
-            "offline";
-    }
-}
-
-setInterval(updateStatus, 1000);
-
-updateStatus();
+movement = "S";
+steering = "C";

@@ -12,11 +12,14 @@ const ESP_DEFAULT_IP = "10.246.50.215";
 
 const THRESHOLD = 0.12;
 
-// Change to -1 if left/right are reversed
 const FACE_SIGN = 1;
 
-const COMMAND_INTERVAL = 500;
+const COMMAND_INTERVAL = 400;
+
 const STATUS_INTERVAL = 2500;
+
+const AUTO_RECONNECT_INTERVAL = 3000;
+
 const REQUEST_TIMEOUT = 2000;
 
 // =====================================
@@ -24,18 +27,30 @@ const REQUEST_TIMEOUT = 2000;
 // =====================================
 
 const video = document.getElementById("webcam");
+
 const espIP = document.getElementById("espIP");
 
 const connectBtn = document.getElementById("connectBtn");
+
 const ipStatus = document.getElementById("ipStatus");
-const connectionStatus = document.getElementById("connectionStatus");
 
-const movementStatus = document.getElementById("movementStatus");
-const faceDirection = document.getElementById("faceDirection");
-const faceStatus = document.getElementById("faceStatus");
+const connectionStatus =
+    document.getElementById("connectionStatus");
 
-const cameraStatus = document.getElementById("cameraStatus");
-const startCamera = document.getElementById("startCamera");
+const movementStatus =
+    document.getElementById("movementStatus");
+
+const faceDirection =
+    document.getElementById("faceDirection");
+
+const faceStatus =
+    document.getElementById("faceStatus");
+
+const cameraStatus =
+    document.getElementById("cameraStatus");
+
+const startCamera =
+    document.getElementById("startCamera");
 
 // =====================================
 // GLOBAL VARIABLES
@@ -46,22 +61,32 @@ let ESP_IP = "";
 let connected = false;
 
 let landmarker = null;
+
 let cameraStream = null;
+
 let detecting = false;
 
 let movement = "S";
+
 let steering = "C";
 
 let faceVisible = false;
+
 let emergency = false;
 
 let lastFaceTime = 0;
 
 let lastSent = "";
+
 let lastSendTime = 0;
 
 let commandBusy = false;
+
 let statusBusy = false;
+
+let reconnecting = false;
+
+let autoReconnectEnabled = true;
 
 // =====================================
 // INITIAL IP
@@ -87,7 +112,7 @@ function validIP(ip) {
 }
 
 // =====================================
-// CONNECTION STATUS
+// CONNECTION STATUS UI
 // =====================================
 
 function updateConnectionStatus(status, message) {
@@ -126,7 +151,9 @@ async function requestESP(path) {
         );
 
         if (!response.ok) {
+
             throw new Error("HTTP " + response.status);
+
         }
 
         return response;
@@ -140,7 +167,7 @@ async function requestESP(path) {
 }
 
 // =====================================
-// CHECK ESP8266 STATUS
+// CHECK ESP8266 CONNECTION
 // =====================================
 
 async function checkConnection(showMessage = false) {
@@ -159,10 +186,12 @@ async function checkConnection(showMessage = false) {
             data.status !== "connected" ||
             data.wifi !== true
         ) {
-            throw new Error("NodeMCU not connected");
+
+            throw new Error("NodeMCU unavailable");
+
         }
 
-        const wasConnected = connected;
+        const wasDisconnected = !connected;
 
         connected = true;
 
@@ -171,15 +200,21 @@ async function checkConnection(showMessage = false) {
             "NodeMCU connected: " + ESP_IP
         );
 
-        if (showMessage || !wasConnected) {
+        if (showMessage || wasDisconnected) {
 
             movement = "S";
+
             steering = "C";
+
             emergency = false;
 
             lastSent = "";
+
             lastSendTime = 0;
 
+            movementStatus.textContent = "STOPPED";
+
+            // Always send STOP first after reconnection.
             sendCommand(true);
 
         }
@@ -196,7 +231,7 @@ async function checkConnection(showMessage = false) {
 
         updateConnectionStatus(
             "Disconnected",
-            "Cannot reach NodeMCU. Checking connection..."
+            "Trying to reconnect automatically..."
         );
 
     } finally {
@@ -206,6 +241,46 @@ async function checkConnection(showMessage = false) {
     }
 
 }
+
+// =====================================
+// AUTO RECONNECT
+// =====================================
+
+setInterval(async () => {
+
+    if (!autoReconnectEnabled || !ESP_IP) return;
+
+    if (connected || reconnecting || statusBusy) return;
+
+    reconnecting = true;
+
+    connectionStatus.textContent = "Reconnecting...";
+
+    try {
+
+        await checkConnection();
+
+    } finally {
+
+        reconnecting = false;
+
+    }
+
+}, AUTO_RECONNECT_INTERVAL);
+
+// =====================================
+// PERIODIC CONNECTION MONITOR
+// =====================================
+
+setInterval(() => {
+
+    if (ESP_IP && connected) {
+
+        checkConnection();
+
+    }
+
+}, STATUS_INTERVAL);
 
 // =====================================
 // CONNECT BUTTON
@@ -231,6 +306,7 @@ connectBtn.addEventListener("click", async () => {
     connected = false;
 
     movement = "S";
+
     steering = "C";
 
     emergency = false;
@@ -249,24 +325,13 @@ connectBtn.addEventListener("click", async () => {
 });
 
 // =====================================
-// AUTOMATIC CONNECTION MONITOR
-// =====================================
-
-setInterval(() => {
-
-    if (ESP_IP) {
-        checkConnection();
-    }
-
-}, STATUS_INTERVAL);
-
-// =====================================
 // INITIALIZE MEDIAPIPE
 // =====================================
 
 async function initializeFaceDetection() {
 
-    cameraStatus.textContent = "Loading face detection...";
+    cameraStatus.textContent =
+        "Loading face detection...";
 
     try {
 
@@ -277,6 +342,7 @@ async function initializeFaceDetection() {
         landmarker = await FaceLandmarker.createFromOptions(
             vision,
             {
+
                 baseOptions: {
 
                     modelAssetPath:
@@ -335,7 +401,9 @@ async function startWebcam() {
             video: {
 
                 width: 640,
+
                 height: 480,
+
                 facingMode: "user"
 
             },
@@ -386,7 +454,10 @@ async function startWebcam() {
 
 }
 
-startCamera.addEventListener("click", startWebcam);
+startCamera.addEventListener(
+    "click",
+    startWebcam
+);
 
 // =====================================
 // FACE DETECTION
@@ -439,13 +510,17 @@ function detectFace() {
 
                         faceDirection.textContent = "RIGHT";
 
-                    } else if (offset < -THRESHOLD) {
+                    }
+
+                    else if (offset < -THRESHOLD) {
 
                         steering = "L";
 
                         faceDirection.textContent = "LEFT";
 
-                    } else {
+                    }
+
+                    else {
 
                         steering = "C";
 
@@ -457,7 +532,9 @@ function detectFace() {
 
                 }
 
-            } else {
+            }
+
+            else {
 
                 faceVisible = false;
 
@@ -471,9 +548,11 @@ function detectFace() {
 
             }
 
-        } catch (error) {
+        }
 
-            console.error("Face detection error:", error);
+        catch (error) {
+
+            console.error("Detection error:", error);
 
         }
 
@@ -507,7 +586,9 @@ async function sendCommand(force = false) {
         command === lastSent &&
         now - lastSendTime < COMMAND_INTERVAL
     ) {
+
         return;
+
     }
 
     commandBusy = true;
@@ -535,7 +616,9 @@ async function sendCommand(force = false) {
             safeMovement === "B" ? "BACKWARD" :
             "STOPPED";
 
-    } catch (error) {
+    }
+
+    catch (error) {
 
         console.error("Command error:", error);
 
@@ -545,13 +628,14 @@ async function sendCommand(force = false) {
 
         updateConnectionStatus(
             "Checking...",
-            "Command failed. Checking NodeMCU..."
+            "Communication interrupted. Checking NodeMCU..."
         );
 
-        // The independent status checker
-        // decides whether ESP8266 is disconnected.
+        // Next connection monitor verifies connectivity.
 
-    } finally {
+    }
+
+    finally {
 
         commandBusy = false;
 
